@@ -60,11 +60,21 @@ export async function getMessengerPageInfo(args: {
   pageId: string
   pageAccessToken: string
 }): Promise<{ id: string; name: string }> {
-  const url = new URL(`${GRAPH_BASE}/${encodeURIComponent(args.pageId)}`)
+  // Query `/me` with the Page Access Token instead of `/{pageId}` because
+  // `/{pageId}?fields=id,name` requires `pages_read_engagement`, whereas a
+  // Messenger-scoped Page Access Token works directly on `/me`.
+  const url = new URL(`${GRAPH_BASE}/me`)
   url.searchParams.set('fields', 'id,name')
   url.searchParams.set('access_token', args.pageAccessToken)
   const data = await parseGraphJson(await fetch(url.toString(), { method: 'GET' }))
-  return { id: String(data.id), name: String(data.name ?? '') }
+  const resolvedId = String(data.id ?? '')
+  if (resolvedId && resolvedId !== args.pageId) {
+    throw new MessengerApiError(
+      `This Page Access Token belongs to Page ID ${resolvedId}, not ${args.pageId}.`,
+      400,
+    )
+  }
+  return { id: resolvedId || args.pageId, name: String(data.name ?? '') }
 }
 
 export async function getMessengerUserProfile(args: {
