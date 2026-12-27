@@ -12,6 +12,11 @@ import {
   loadAccountMetaCredentials,
 } from '@/lib/flows/meta-send'
 import { sendTypingIndicator } from '@/lib/whatsapp/meta-api'
+import {
+  loadAccountMessengerCredentials,
+  sendMessengerTypingOn,
+} from '@/lib/messenger/meta-api'
+import { engineSendMessengerText } from '@/lib/messenger/send'
 import { checkRateLimit, RATE_LIMITS } from '@/lib/rate-limit'
 
 interface DispatchArgs {
@@ -26,6 +31,8 @@ interface DispatchArgs {
    *  a typing indicator (which also marks it read) is shown while the
    *  reply is generated. Optional so older callers keep working. */
   inboundMessageId?: string
+  /** Conversation channel — defaults to `'whatsapp'` for backwards compat. */
+  channel?: 'whatsapp' | 'messenger'
 }
 
 /**
@@ -56,6 +63,7 @@ export async function dispatchInboundToAiReply(
     contactId,
     configOwnerUserId,
     inboundMessageId,
+    channel = 'whatsapp',
   } = args
 
   try {
@@ -118,7 +126,9 @@ export async function dispatchInboundToAiReply(
     // 25 s or when our reply lands, whichever is first, so there's
     // nothing to undo on the handoff / no-text path. Strictly
     // best-effort: a failed indicator must never cost us the reply.
-    if (inboundMessageId) {
+    if (channel === 'messenger') {
+      await showMessengerTypingIndicator(db, accountId, contactId)
+    } else if (inboundMessageId) {
       await showTypingIndicator(db, accountId, inboundMessageId)
     }
 
@@ -213,14 +223,25 @@ export async function dispatchInboundToAiReply(
     }
     if (claimed !== true) return
 
-    await engineSendText({
-      accountId,
-      userId: configOwnerUserId,
-      conversationId,
-      contactId,
-      text,
-      aiGenerated: true,
-    })
+    if (channel === 'messenger') {
+      await engineSendMessengerText(db, {
+        accountId,
+        userId: configOwnerUserId,
+        conversationId,
+        contactId,
+        text,
+        aiGenerated: true,
+      })
+    } else {
+      await engineSendText({
+        accountId,
+        userId: configOwnerUserId,
+        conversationId,
+        contactId,
+        text,
+        aiGenerated: true,
+      })
+    }
   } catch (err) {
     console.error('[ai auto-reply] dispatch failed:', err)
   }
@@ -264,5 +285,30 @@ async function showTypingIndicator(
     })
   } catch (err) {
     console.warn('[ai auto-reply] typing indicator failed (continuing):', err)
+  }
+}
+
+async function showMessengerTypingIndicator(
+  db: ReturnType<typeof supabaseAdmin>,
+  accountId: string,
+  contactId: string,
+): Promise<void> {
+  try {
+    const [{ pageAccessToken }, { data: contact }] = await Promise.all([
+      loadAccountMessengerCredentials(db, accountId),
+      db
+        .from('contacts')
+        .select('messenger_psid')
+        .eq('id', contactId)
+        .eq('account_id', accountId)
+        .maybeSingle(),
+    ])
+    if (!contact?.messenger_psid) return
+    await sendMessengerTypingOn({
+      pageAccessToken,
+      recipientPsid: contact.messenger_psid as string,
+    })
+  } catch (err) {
+    console.warn('[ai auto-reply] messenger typing indicator failed (continuing):', err)
   }
 }

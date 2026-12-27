@@ -115,6 +115,8 @@ export interface Contact {
   /** WhatsApp username without the leading @. Display only: usernames
    *  are user-changeable, so they must never key a contact. */
   wa_username?: string | null;
+  /** Facebook Messenger Page-Scoped User ID (migration 061). */
+  messenger_psid?: string | null;
   name?: string;
   email?: string;
   company?: string;
@@ -168,10 +170,13 @@ export interface ContactNote {
 
 export type ConversationStatus = 'open' | 'pending' | 'closed';
 
+export type ConversationChannel = 'whatsapp' | 'messenger';
+
 export interface Conversation {
   id: string;
   user_id: string;
   contact_id: string;
+  channel?: ConversationChannel;
   status: ConversationStatus;
   assigned_agent_id?: string;
   last_message_text?: string;

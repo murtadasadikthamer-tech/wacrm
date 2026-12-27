@@ -595,7 +595,11 @@ export function MessageThread({
       setReplyTo(null);
 
       try {
-        const res = await fetch("/api/whatsapp/send", {
+        const endpoint =
+          conversation.channel === "messenger"
+            ? "/api/messenger/send"
+            : "/api/whatsapp/send";
+        const res = await fetch(endpoint, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
